@@ -175,7 +175,6 @@ async function dashboard() {
     $("#kpi-prod").textContent = c4.count || 0;
   }
 }
-
 // =========================================================
 // 2. CUSTOMERS (DATA ENTRY + LIST)
 // =========================================================
@@ -204,74 +203,115 @@ async function customers() {
     <div id="list"></div>`;
 
   $("#toggleForm").onclick = () => ($("#formCard").hidden = !$("#formCard").hidden);
+
   $("#custForm").onsubmit = async e => {
     e.preventDefault();
     const fd = Object.fromEntries(new FormData(e.target));
     const { error } = await supabase.from("customers").insert([fd]);
-    if (error) { $("#formMsg").textContent = error.message; return; }
+    if (error) {
+      $("#formMsg").textContent = error.message;
+      return;
+    }
     e.target.reset();
     $("#formCard").hidden = true;
     await run();
   };
 
   async function run() {
-    const { data, error } = await supabase.from("customers").select("*").order("created_at", { ascending: false }).limit(100);
+    const { data, error } = await supabase
+      .from("customers")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .limit(100);
+
     if (error) throw error;
-        if (error) throw error;
-Use code with caution.
-const term = $("#search").value.toLowerCase();
-const filtered = (data || []).filter(r => (term ? JSON.stringify(r).toLowerCase().includes(term) : true));
-$("#list").innerHTML = table(filtered, [
-{ label: "Code", key: "customer_code" },
-{ label: "Name", key: "customer_name" },
-{ label: "Type", key: "customer_type" },
-{ label: "City", key: "city" },
-{ label: "Contact", key: "contact_person" },
-{ label: "Phone", key: "phone" },
-{ label: "Active", key: "is_active" }
-]);
+
+    const term = $("#search").value.toLowerCase();
+    const filtered = (data || []).filter(r => (term ? JSON.stringify(r).toLowerCase().includes(term) : true));
+
+    $("#list").innerHTML = table(filtered, [
+      { label: "Code", key: "customer_code" },
+      { label: "Name", key: "customer_name" },
+      { label: "Type", key: "customer_type" },
+      { label: "City", key: "city" },
+      { label: "Contact", key: "contact_person" },
+      { label: "Phone", key: "phone" },
+      { label: "Active", key: "is_active" }
+    ]);
+  }
+
+  $("#refresh").onclick = run;
+  $("#search").oninput = run;
+  await run();
 }
-$("#refresh").onclick = run;
-$("#search").oninput = run;
-await run();
-}
+
 // =========================================================
 // 3. PRODUCTS (DATA ENTRY + LIST)
 // =========================================================
 async function products() {
-$("#content").innerHTML = shell("Product Master", "Create and manage finished goods / components", <button id="toggleForm" class="primary" style="width:auto">+ New Product</button>) +
-<div id="formCard" class="card" style="margin-top:16px" hidden> <h3>Add Product</h3> <form id="prodForm" style="${formStyle()}"> ${field("Product Code *", <input name="product_code" required placeholder="PRD-001" ${inp}>)} ${field("Product Name *", <input name="product_name" required placeholder="Bracket Assembly" ${inp}>)} ${field("Customer Part No", <input name="customer_part_no" ${inp}>)} ${field("Product Type", <select name="product_type" ${inp}>Finished Goods (FG)Semi-Finished (SFG)Component)} ${field("UOM *", <select name="uom" ${inp}>NOSKGSETMTR)} ${field("Standard Weight (kg)", <input name="standard_weight" type="number" step="0.001" ${inp}>)} <div style="grid-column:1/-1;display:flex;gap:10px;align-items:center"> <button type="submit" class="primary" style="width:auto">Save Product</button> <span id="formMsg" class="msg"></span> </div> </form> </div> <div class="toolbar"><input id="search" placeholder="Search products..."><button id="refresh" class="primary" style="width:auto">Refresh</button></div> <div id="list"></div>;
-$("#toggleForm").onclick = () => ($("#formCard").hidden = !$("#formCard").hidden);
-$("#prodForm").onsubmit = async e => {
-e.preventDefault();
-const raw = Object.fromEntries(new FormData(e.target));
-if (!raw.standard_weight) delete raw.standard_weight;
-const { error } = await supabase.from("products").insert([raw]);
-if (error) { $("#formMsg").textContent = error.message; return; }
-e.target.reset();
-$("#formCard").hidden = true;
-await run();
-};
-async function run() {
-const { data, error } = await supabase.from("products").select("*").order("created_at", { ascending: false }).limit(100);
-if (error) throw error;
-const term = $("#search").value.toLowerCase();
-const filtered = (data || []).filter(r => (term ? JSON.stringify(r).toLowerCase().includes(term) : true));
-$("#list").innerHTML = table(filtered, [
-{ label: "Code", key: "product_code" },
-{ label: "Name", key: "product_name" },
-{ label: "Part No", key: "customer_part_no" },
-{ label: "Type", key: "product_type" },
-{ label: "UOM", key: "uom" },
-{ label: "Weight", key: "standard_weight" },
-{ label: "Active", key: "is_active" }
-]);
-}
-$("#refresh").onclick = run;
-$("#search").oninput = run;
-await run();
-}
-//
+  $("#content").innerHTML = shell("Product Master", "Create and manage finished goods / components", `<button id="toggleForm" class="primary" style="width:auto">+ New Product</button>`) +
+    `<div id="formCard" class="card" style="margin-top:16px" hidden>
+      <h3>Add Product</h3>
+      <form id="prodForm" style="${formStyle()}">
+        ${field("Product Code *", `<input name="product_code" required placeholder="PRD-001" ${inp}>`)}
+        ${field("Product Name *", `<input name="product_name" required placeholder="Bracket Assembly" ${inp}>`)}
+        ${field("Customer Part No", `<input name="customer_part_no" ${inp}>`)}
+        ${field("Product Type", `<select name="product_type" ${inp}><option value="FG">Finished Goods (FG)</option><option value="SFG">Semi-Finished (SFG)</option><option value="COMP">Component</option></select>`)}
+        ${field("UOM *", `<select name="uom" ${inp}><option value="NOS">NOS</option><option value="KG">KG</option><option value="SET">SET</option><option value="MTR">MTR</option></select>`)}
+        ${field("Standard Weight (kg)", `<input name="standard_weight" type="number" step="0.001" ${inp}>`)}
+        <div style="grid-column:1/-1;display:flex;gap:10px;align-items:center">
+          <button type="submit" class="primary" style="width:auto">Save Product</button>
+          <span id="formMsg" class="msg"></span>
+        </div>
+      </form>
+    </div>
+    <div class="toolbar"><input id="search" placeholder="Search products..."><button id="refresh" class="primary" style="width:auto">Refresh</button></div>
+    <div id="list"></div>`;
+
+  $("#toggleForm").onclick = () => ($("#formCard").hidden = !$("#formCard").hidden);
+
+  $("#prodForm").onsubmit = async e => {
+    e.preventDefault();
+    const raw = Object.fromEntries(new FormData(e.target));
+    if (!raw.standard_weight) delete raw.standard_weight;
+    const { error } = await supabase.from("products").insert([raw]);
+    if (error) {
+      $("#formMsg").textContent = error.message;
+      return;
+    }
+    e.target.reset();
+    $("#formCard").hidden = true;
+    await run();
+  };
+
+  async function run() {
+    const { data, error } = await supabase
+      .from("products")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .limit(100);
+
+    if (error) throw error;
+
+    const term = $("#search").value.toLowerCase();
+    const filtered = (data || []).filter(r => (term ? JSON.stringify(r).toLowerCase().includes(term) : true));
+
+    $("#list").innerHTML = table(filtered, [
+      { label: "Code", key: "product_code" },
+      { label: "Name", key: "product_name" },
+      { label: "Part No", key: "customer_part_no" },
+      { label: "Type", key: "product_type" },
+      { label: "UOM", key: "uom" },
+      { label: "Weight", key: "standard_weight" },
+      { label: "Active", key: "is_active" }
+    ]);
+  }
+
+  $("#refresh").onclick = run;
+  $("#search").oninput = run;
+  await run();
+          }
+
 // =========================================================
 // 4. FORECAST PLANS (HEADER + LINE ITEM DATA ENTRY)
 // =========================================================
