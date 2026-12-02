@@ -28,11 +28,36 @@ async function enter(user){
   $("#userBadge").textContent=profile?.full_name || user.email;
   loadPage("dashboard");
 }
-$("#loginForm").addEventListener("submit",async e=>{
-  e.preventDefault();$("#loginMsg").textContent="Signing in...";
-  const {error}=await supabase.auth.signInWithPassword({email:$("#email").value,password:$("#password").value});
-  $("#loginMsg").textContent=error?.message||"";
+
+$("#loginForm").addEventListener("submit", async e => {
+    e.preventDefault();
+
+    $("#loginMsg").textContent = "Signing in...";
+
+    try {
+        const { data, error } = await supabase.auth.signInWithPassword({
+            email: $("#email").value.trim(),
+            password: $("#password").value
+        });
+
+        if (error) {
+            $("#loginMsg").textContent = error.message;
+            return;
+        }
+
+        if (data.user) {
+            $("#loginMsg").textContent = "Login successful. Loading ERP...";
+
+            await enter(data.user);
+
+            $("#loginMsg").textContent = "";
+        }
+
+    } catch (err) {
+        $("#loginMsg").textContent = err.message || "Unable to load ERP.";
+    }
 });
+
 $("#logoutBtn").onclick=()=>supabase.auth.signOut();
 $("#menuBtn").onclick=()=>$("#sidebar").classList.toggle("open");
 document.querySelectorAll("[data-page]").forEach(b=>b.onclick=()=>loadPage(b.dataset.page));
