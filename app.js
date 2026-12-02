@@ -1,4 +1,6 @@
-import { createClient } from "https://jsdelivr.net";
+const { createClient } = await import(
+  "https://" + "cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm"
+);
 
 if (!window.ERP_CONFIG?.SUPABASE_URL || !window.ERP_CONFIG?.SUPABASE_ANON_KEY) {
   document.body.innerHTML = '<div style="padding:30px;font-family:Arial"><h2>Configuration required</h2><p>Copy config.example.js to config.js and enter your Supabase URL and anon key.</p></div>';
@@ -43,29 +45,36 @@ function showLogin() {
 }
 
 async function enter(user) {
-  if (state.entering || (state.user?.id === user.id && !$("#erpView").hidden)) return;
+  if (state.entering || (state.user?.id === user.id && !$("#erpView")?.hidden)) return;
   state.entering = true;
 
   try {
     state.user = user;
 
-    const { data: profile, error } = await supabase
+    // 1. Switch screens IMMEDIATELY so the app never gets stuck on login
+    if ($("#loginView")) $("#loginView").hidden = true;
+    if ($("#erpView")) $("#erpView").hidden = false;
+    if ($("#userBadge")) $("#userBadge").textContent = user.email || "User";
+    if ($("#loginMsg")) $("#loginMsg").textContent = "";
+
+    // 2. Load dashboard right away
+    loadPage("dashboard");
+
+    // 3. Fetch profile in the background without blocking UI
+    supabase
       .from("profiles")
       .select("id,full_name,email,is_active")
       .eq("id", user.id)
-      .maybeSingle();
+      .maybeSingle()
+      .then(({ data: profile, error }) => {
+        if (error) console.warn("Profile fetch warning:", error.message);
+        if (profile) {
+          state.profile = profile;
+          if ($("#userBadge")) $("#userBadge").textContent = profile.full_name || user.email || "User";
+        }
+      })
+      .catch(err => console.warn("Profile query skipped:", err));
 
-    if (error) {
-      console.warn("Profile fetch warning:", error.message);
-    }
-    state.profile = profile || null;
-
-    if ($("#loginView")) $("#loginView").hidden = true;
-    if ($("#erpView")) $("#erpView").hidden = false;
-    if ($("#userBadge")) $("#userBadge").textContent = profile?.full_name || user.email || "User";
-    if ($("#loginMsg")) $("#loginMsg").textContent = "";
-
-    await loadPage("dashboard");
   } catch (err) {
     console.error("Enter error:", err);
     if ($("#loginMsg")) {
@@ -76,7 +85,7 @@ async function enter(user) {
   }
 }
 
-$("#loginForm").addEventListener("submit", async e => {
+$("#loginForm")?.addEventListener("submit", async e => {
   e.preventDefault();
   $("#loginMsg").textContent = "Signing in...";
 
@@ -100,17 +109,22 @@ $("#loginForm").addEventListener("submit", async e => {
   }
 });
 
-$("#logoutBtn").onclick = async () => {
-  await supabase.auth.signOut();
-  showLogin();
-};
+if ($("#logoutBtn")) {
+  $("#logoutBtn").onclick = async () => {
+    await supabase.auth.signOut();
+    showLogin();
+  };
+}
 
-$("#menuBtn").onclick = () => $("#sidebar").classList.toggle("open");
+if ($("#menuBtn")) {
+  $("#menuBtn").onclick = () => $("#sidebar")?.classList.toggle("open");
+}
+
 document.querySelectorAll("[data-page]").forEach(b => (b.onclick = () => loadPage(b.dataset.page)));
 
 async function loadPage(page) {
   state.page = page;
-  $("#sidebar").classList.remove("open");
+  $("#sidebar")?.classList.remove("open");
   const pages = {
     dashboard,
     customers,
@@ -152,25 +166,39 @@ function table(rows, cols) {
 }
 
 async function count(tableName) {
-  const r = await supabase.from(tableName).select("*", { count: "exact", head: true });
-  return r.count || 0;
+  try {
+    const r = await supabase.from(tableName).select("*", { count: "exact", head: true });
+    if (r.error) {
+      console.warn(`Count error on ${tableName}:`, r.error.message);
+      return 0;
+    }
+    return r.count || 0;
+  } catch {
+    return 0;
+  }
 }
 
 async function dashboard() {
-  $("#content").innerHTML = shell("Management Dashboard", "Live summary from Supabase");
+  $("#content").innerHTML = shell("Management Dashboard", "Live summary from Supabase") +
+    `<div class="grid">
+      <div class="card"><div class="small">Customers</div><div class="kpi" id="kpi-cust">...</div></div>
+      <div class="card"><div class="small">Products</div><div class="kpi" id="kpi-prod">...</div></div>
+      <div class="card"><div class="small">Customer Orders</div><div class="kpi" id="kpi-orders">...</div></div>
+      <div class="card"><div class="small">Dispatches</div><div class="kpi" id="kpi-disp">...</div></div>
+    </div>
+    <div class="card"><h3>ERP Workflow</h3><p>Forecast → Customer Order → Production Plan → Daily Plan → Production Entry → Stock → Delivery → Dispatch → Reports</p></div>`;
+
   const [cust, prod, ordersCount, dispatchCount] = await Promise.all([
     count("customers"),
     count("products"),
     count("customer_orders"),
     count("dispatches")
   ]);
-  $("#content").innerHTML += `<div class="grid">
-    <div class="card"><div class="small">Customers</div><div class="kpi">${cust}</div></div>
-    <div class="card"><div class="small">Products</div><div class="kpi">${prod}</div></div>
-    <div class="card"><div class="small">Customer Orders</div><div class="kpi">${ordersCount}</div></div>
-    <div class="card"><div class="small">Dispatches</div><div class="kpi">${dispatchCount}</div></div>
-  </div>
-  <div class="card"><h3>ERP Workflow</h3><p>Forecast → Customer Order → Production Plan → Daily Plan → Production Entry → Stock → Delivery → Dispatch → Reports</p></div>`;
+
+  if ($("#kpi-cust")) $("#kpi-cust").textContent = cust;
+  if ($("#kpi-prod")) $("#kpi-prod").textContent = prod;
+  if ($("#kpi-orders")) $("#kpi-orders").textContent = ordersCount;
+  if ($("#kpi-disp")) $("#kpi-disp").textContent = dispatchCount;
 }
 
 async function simpleList(tableName, title, columns, sub) {
@@ -264,30 +292,27 @@ async function stock() {
     { label: "Reserved", key: "reserved_qty" },
     { label: "Hold", key: "hold_qty" },
     { label: "Available", key: "available_qty" }
-  ], "Physical, reserved, hold and available stock");
+], "Physical, reserved, hold and available stock");
 }
-
 async function delivery() {
-  return simpleList("delivery_plans", "Delivery Plans", [
-    { label: "Plan No", key: "plan_no" },
-    { label: "Plan Date", key: "plan_date" },
-    { label: "Required Date", key: "required_date" },
-    { label: "Status", key: "status" }
-  ], "Delivery planning");
+return simpleList("delivery_plans", "Delivery Plans", [
+{ label: "Plan No", key: "plan_no" },
+{ label: "Plan Date", key: "plan_date" },
+{ label: "Required Date", key: "required_date" },
+{ label: "Status", key: "status" }
+], "Delivery planning");
 }
-
 async function dispatch() {
-  return simpleList("dispatches", "Dispatch", [
-    { label: "Dispatch No", key: "dispatch_no" },
-    { label: "Dispatch Date", key: "dispatch_date" },
-    { label: "Customer", key: "customer_id" },
-    { label: "Status", key: "status" },
-    { label: "Posted", key: "posted_at" }
-  ], "Dispatch and stock posting");
+return simpleList("dispatches", "Dispatch", [
+{ label: "Dispatch No", key: "dispatch_no" },
+{ label: "Dispatch Date", key: "dispatch_date" },
+{ label: "Customer", key: "customer_id" },
+{ label: "Status", key: "status" },
+{ label: "Posted", key: "posted_at" }
+], "Dispatch and stock posting");
 }
-
 async function approvals() {
-  return simpleList("approval_transactions", "Approvals", [
+return simpleList("approval_transactions", "Approvals", [
 { label: "Document Type", key: "document_type" },
 { label: "Document ID", key: "document_id" },
 { label: "Status", key: "status" },
