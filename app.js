@@ -147,4 +147,26 @@ async function admin(){
     {label:"Code",key:"role_code"},{label:"Name",key:"role_name"},{label:"Active",key:"is_active"}
   ])}</div>`;
 }
-init();
+
+async function init() {
+    const { data, error } = await supabase.auth.getSession();
+
+    if (error) {
+        showLogin();
+        $("#loginMsg").textContent = error.message;
+        return;
+    }
+
+    if (data.session) {
+        await enter(data.session.user);
+    } else {
+        showLogin();
+    }
+
+    supabase.auth.onAuthStateChange((event, session) => {
+        if (event === "SIGNED_OUT" || !session) {
+            showLogin();
+        }
+    });
+}
+
