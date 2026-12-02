@@ -1,0 +1,176 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Manufacturing ERP</title>
+
+    <link rel="stylesheet" href="./styles.css">
+</head>
+
+<body>
+
+<div id="app">
+
+    <!-- LOGIN SCREEN -->
+    <section id="loginView" class="login-wrap">
+
+        <div class="login-card">
+
+            <div class="brand">Manufacturing ERP</div>
+
+            <h1>Sign in</h1>
+
+            <p class="muted">
+                Secure ERP access through Supabase Authentication
+            </p>
+
+            <form id="loginForm">
+
+                <label>
+                    Email
+                    <input
+                        id="email"
+                        type="email"
+                        required
+                        autocomplete="username"
+                    >
+                </label>
+
+                <label>
+                    Password
+                    <input
+                        id="password"
+                        type="password"
+                        required
+                        autocomplete="current-password"
+                    >
+                </label>
+
+                <button class="primary" type="submit">
+                    Sign in
+                </button>
+
+                <div id="loginMsg" class="msg"></div>
+
+            </form>
+
+        </div>
+
+    </section>
+
+
+    <!-- ERP APPLICATION SCREEN -->
+    <section id="erpView" hidden>
+
+        <header class="topbar">
+
+            <button id="menuBtn" class="icon-btn">
+                ☰
+            </button>
+
+            <div class="brand">
+                Manufacturing ERP
+            </div>
+
+            <div class="top-actions">
+
+                <span id="userBadge"></span>
+
+                <button id="logoutBtn" class="ghost">
+                    Logout
+                </button>
+
+            </div>
+
+        </header>
+
+
+        <div class="layout">
+
+            <!-- SIDEBAR MENU -->
+            <aside id="sidebar" class="sidebar">
+
+                <button data-page="dashboard">
+                    📊 Dashboard
+                </button>
+
+                <button data-page="customers">
+                    👥 Customers
+                </button>
+
+                <button data-page="products">
+                    📦 Products
+                </button>
+
+                <button data-page="forecast">
+                    📅 Forecast
+                </button>
+
+                <button data-page="orders">
+                    📝 Customer Orders
+                </button>
+
+                <button data-page="production">
+                    🏭 Production Plan
+                </button>
+
+                <button data-page="daily">
+                    📋 Daily Production
+                </button>
+
+                <button data-page="entry">
+                    ⚙️ Production Entry
+                </button>
+
+                <button data-page="stock">
+                    📦 Stock
+                </button>
+
+                <button data-page="delivery">
+                    🚚 Delivery
+                </button>
+
+                <button data-page="dispatch">
+                    🚛 Dispatch
+                </button>
+
+                <button data-page="approvals">
+                    ✅ Approvals
+                </button>
+
+                <button data-page="reports">
+                    📈 Reports
+                </button>
+
+                <button data-page="audit">
+                    🧾 Audit Trail
+                </button>
+
+                <button data-page="admin">
+                    🔐 Administration
+                </button>
+
+            </aside>
+
+
+            <!-- MAIN CONTENT -->
+            <main id="content" class="content"></main>
+
+        </div>
+
+    </section>
+
+</div>
+
+
+<!-- SUPABASE CONFIGURATION -->
+<script src="./config.js"></script>
+
+<!-- ERP APPLICATION JAVASCRIPT -->
+<script type="module" src="./app.js"></script>
+
+</body>
+</html>
