@@ -1180,66 +1180,348 @@ async function audit() {
 }
 
 // =========================================================
-// 15. ADMIN (MASTER SETUP: SHIFTS, MACHINES, WAREHOUSES, USERS)
+// 15. ADMIN & MASTERS (USERS, MODULE ACCESS, MACHINES, LOCATIONS, SHIFTS)
 // =========================================================
 async function admin() {
-  $("#content").innerHTML = shell("Administration & Masters", "Configure Shifts, Machines, Warehouses, and Users") +
-    `<div class="grid">
-      <div class="card">
-        <h3>+ Add Shift</h3>
-        <form id="shiftForm" style="display:grid;gap:8px">
-          <input name="shift_code" required placeholder="Shift Code (e.g. S1)" ${inp}>
-          <input name="shift_name" required placeholder="Shift Name (e.g. General Shift)" ${inp}>
-          <button class="primary" type="submit">Save Shift</button>
-        </form>
-      </div>
-      <div class="card">
-        <h3>+ Add Machine</h3>
-        <form id="machForm" style="display:grid;gap:8px">
-          <input name="machine_code" required placeholder="Machine Code (e.g. MC-01)" ${inp}>
-          <input name="machine_name" required placeholder="Machine Name (e.g. CNC-1)" ${inp}>
-          <button class="primary" type="submit">Save Machine</button>
-        </form>
-      </div>
-      <div class="card">
-        <h3>+ Add Warehouse</h3>
-        <form id="whForm" style="display:grid;gap:8px">
-          <input name="warehouse_code" required placeholder="Warehouse Code (e.g. FG-WH)" ${inp}>
-          <input name="warehouse_name" required placeholder="Warehouse Name (e.g. FG Store)" ${inp}>
-          <button class="primary" type="submit">Save Warehouse</button>
-        </form>
-      </div>
+  const [deptOpts, roleOpts, whOpts] = await Promise.all([
+    fetchOptions("departments", d => `${d.department_code} - ${d.department_name}`, "department_name"),
+    fetchOptions("roles", r => `${r.role_code} - ${r.role_name}`, "role_name"),
+    fetchOptions("warehouses", w => `${w.warehouse_code} - ${w.warehouse_name}`, "warehouse_name")
+  ]);
+
+  $("#content").innerHTML = shell("Administration & Master Setup", "Manage users, module access roles, machines, locations, and shifts") +
+    `<div class="toolbar">
+      <button class="primary" style="width:auto" id="tabUsers">Users & Module Access</button>
+      <button class="primary" style="width:auto" id="tabMachines">Machines</button>
+      <button class="primary" style="width:auto" id="tabLocations">Warehouses & Locations</button>
+      <button class="primary" style="width:auto" id="tabShifts">Shifts & Departments</button>
     </div>
-    <div id="list" style="margin-top:16px"></div>`;
+    <div id="adminBody"></div>`;
 
-  $("#shiftForm").onsubmit = async e => {
-    e.preventDefault();
-    const { error } = await supabase.from("shifts").insert([Object.fromEntries(new FormData(e.target))]);
-    if (error) alert(error.message);
-    else { alert("Shift saved!"); e.target.reset(); }
+  // ---------------------------------------------------------
+  // TAB 1: USERS & MODULE ACCESS RULES
+  // ---------------------------------------------------------
+  $("#tabUsers").onclick = async () => {
+    const [{ data: users }, { data: roles }, { data: rolePerms }] = await Promise.all([
+      supabase.from("profiles").select("*, departments(department_name), user_roles(role_id, roles(role_code, role_name))").order("created_at", { ascending: false }),
+      supabase.from("roles").select("*").order("role_name"),
+      supabase.from("role_permissions").select("role_id, permissions(module_name, action)")
+    ]);
+
+    const roleAccessMap = {};
+    (rolePerms || []).forEach(rp => {
+      if (!roleAccessMap[rp.role_id]) roleAccessMap[rp.role_id] = new Set();
+      if (rp.permissions?.module_name) roleAccessMap[rp.role_id].add(rp.permissions.module_name);
+    });
+
+    $("#adminBody").innerHTML = `
+      <div class="card" style="margin-bottom:16px">
+        <h3>User Creation & Module Access Guide</h3>
+        <p class="muted" style="margin:6px 0 12px">
+          1. Create login credentials in <b>Supabase → Authentication → Users</b> (user auto-syncs below).<br>
+          2. Click <b>Edit / Access</b> on any user below to set Employee Code, Department, Active status, and Module Access Role.
+        </p>
+        <details>
+          <summary style="cursor:pointer;font-weight:600;color:#1769e0">View Role → Module Access Matrix</summary>
+          <div style="margin-top:10px">
+            ${table(roles || [], [
+              { label: "Role Code", key: "role_code" },
+              { label: "Role Name", key: "role_name" },
+              { label: "Description", key: "description" },
+              { label: "Accessible Modules", render: r => esc(Array.from(roleAccessMap[r.id] || []).join(", ") || "None") }
+            ])}
+          </div>
+        </details>
+      </div>
+      <div class="card">
+        <h3>ERP Users & Assigned Roles</h3>
+        ${table(users || [], [
+          { label: "Emp Code", key: "employee_code" },
+          { label: "Full Name", key: "full_name" },
+          { label: "Email", key: "email" },
+          { label: "Department", render: r => esc(r.departments?.department_name || "-") },
+          { label: "Role / Module Access", render: r => esc((r.user_roles || []).map(ur => ur.roles?.role_name).filter(Boolean).join(", ") || "No Role Assigned") },
+          { label: "Active", render: r => r.is_active ? `<span class="badge">Active</span>` : `<span class="badge" style="background:#fee2e2;color:#b42318">Disabled</span>` },
+          {
+            label: "Action",
+            render: r => `<button class="primary" style="padding:5px 10px;width:auto" onclick="editUserAccess('${r.id}')">Edit / Access</button>`
+          }
+        ])}
+      </div>`;
+
+    window.editUserAccess = userId => {
+      const u = (users || []).find(x => x.id === userId);
+      if (!u) return;
+      const currentRoleId = u.user_roles?.[0]?.role_id || "";
+      openEditModal(
+        `Edit User & Module Access: ${u.full_name || u.email}`,
+        `${field("Employee Code", `<input name="employee_code" value="${esc(u.employee_code || "")}" placeholder="EMP-001" ${inp}>`)}
+         ${field("Full Name *", `<input name="full_name" required value="${esc(u.full_name || "")}" ${inp}>`)}
+         ${field("Mobile", `<input name="mobile" value="${esc(u.mobile || "")}" ${inp}>`)}
+         ${field("Department", `<select name="department_id" ${inp}><option value="">-- None --</option>${deptOpts}</select>`)}
+         ${field("Module Access Role *", `<select name="role_id" ${inp}><option value="">-- Select Role --</option>${roleOpts}</select>`)}
+         ${field("Account Status", `<select name="is_active" ${inp}><option value="true" ${u.is_active ? "selected" : ""}>Active</option><option value="false" ${!u.is_active ? "selected" : ""}>Disabled</option></select>`)}`,
+        async fd => {
+          const { error: profErr } = await supabase.from("profiles").update({
+            employee_code: fd.employee_code || null,
+            full_name: fd.full_name,
+            mobile: fd.mobile || null,
+            department_id: fd.department_id || null,
+            is_active: fd.is_active === "true"
+          }).eq("id", u.id);
+
+          if (profErr) return profErr.message;
+
+          if (fd.role_id) {
+            await supabase.from("user_roles").delete().eq("user_id", u.id);
+            const { error: roleErr } = await supabase.from("user_roles").insert([{
+              user_id: u.id,
+              role_id: fd.role_id,
+              assigned_by: state.user?.id || null
+            }]);
+            if (roleErr) return roleErr.message;
+          }
+          await $("#tabUsers").onclick();
+          return null;
+        }
+      );
+      setTimeout(() => {
+        if (u.department_id) $("#modalEditForm [name='department_id']").value = u.department_id;
+        if (currentRoleId) $("#modalEditForm [name='role_id']").value = currentRoleId;
+      }, 10);
+    };
   };
 
-  $("#machForm").onsubmit = async e => {
-    e.preventDefault();
-    const { error } = await supabase.from("machines").insert([Object.fromEntries(new FormData(e.target))]);
-    if (error) alert(error.message);
-    else { alert("Machine saved!"); e.target.reset(); }
+  // ---------------------------------------------------------
+  // TAB 2: MACHINES MASTER (WITH EDIT & EXTRA COLUMNS)
+  // ---------------------------------------------------------
+  $("#tabMachines").onclick = async () => {
+    const { data: machines } = await supabase.from("machines").select("*, departments(department_name)").order("machine_code");
+    $("#adminBody").innerHTML = `
+      <div class="card" style="margin-bottom:16px">
+        <h3>+ Add Machine</h3>
+        <form id="machForm" style="${formStyle()}">
+          ${field("Machine Code *", `<input name="machine_code" required placeholder="MC-01" ${inp}>`)}
+          ${field("Machine Name *", `<input name="machine_name" required placeholder="CNC Turning 1" ${inp}>`)}
+          ${field("Machine Type", `<input name="machine_type" placeholder="CNC / Press / Welding" ${inp}>`)}
+          ${field("Capacity", `<input name="capacity" placeholder="500 pcs/shift" ${inp}>`)}
+          ${field("Department", `<select name="department_id" ${inp}><option value="">-- Select Department --</option>${deptOpts}</select>`)}
+          <div style="grid-column:1/-1"><button class="primary" style="width:auto" type="submit">Save Machine</button></div>
+        </form>
+      </div>
+      <div class="card">
+        <h3>Machines List</h3>
+        ${table(machines || [], [
+          { label: "Machine ID / Code", key: "machine_code" },
+          { label: "Machine Name", key: "machine_name" },
+          { label: "Type", key: "machine_type" },
+          { label: "Capacity", key: "capacity" },
+          { label: "Department", render: r => esc(r.departments?.department_name || "-") },
+          { label: "Active", key: "is_active" },
+          { label: "Action", render: r => `<button class="primary" style="padding:4px 10px;width:auto" onclick="editMachine('${r.id}')">Edit</button>` }
+        ])}
+      </div>`;
+
+    $("#machForm").onsubmit = async e => {
+      e.preventDefault();
+      const fd = Object.fromEntries(new FormData(e.target));
+      if (!fd.department_id) delete fd.department_id;
+      const { error } = await supabase.from("machines").insert([fd]);
+      if (error) alert(error.message);
+      else await $("#tabMachines").onclick();
+    };
+
+    window.editMachine = id => {
+      const m = (machines || []).find(x => x.id === id);
+      if (!m) return;
+      openEditModal(
+        `Edit Machine: ${m.machine_code}`,
+        `${field("Machine Code *", `<input name="machine_code" required value="${esc(m.machine_code)}" ${inp}>`)}
+         ${field("Machine Name *", `<input name="machine_name" required value="${esc(m.machine_name)}" ${inp}>`)}
+         ${field("Machine Type", `<input name="machine_type" value="${esc(m.machine_type || "")}" ${inp}>`)}
+         ${field("Capacity", `<input name="capacity" value="${esc(m.capacity || "")}" ${inp}>`)}
+         ${field("Department", `<select name="department_id" ${inp}><option value="">-- None --</option>${deptOpts}</select>`)}
+         ${field("Active", `<select name="is_active" ${inp}><option value="true" ${m.is_active ? "selected" : ""}>Yes</option><option value="false" ${!m.is_active ? "selected" : ""}>No</option></select>`)}`,
+        async fd => {
+          const { error } = await supabase.from("machines").update({
+            machine_code: fd.machine_code,
+            machine_name: fd.machine_name,
+            machine_type: fd.machine_type || null,
+            capacity: fd.capacity || null,
+            department_id: fd.department_id || null,
+            is_active: fd.is_active === "true"
+          }).eq("id", m.id);
+          if (error) return error.message;
+          await $("#tabMachines").onclick();
+          return null;
+        }
+      );
+      setTimeout(() => { if (m.department_id) $("#modalEditForm [name='department_id']").value = m.department_id; }, 10);
+    };
+  };
+  // ---------------------------------------------------------
+  // TAB 3: WAREHOUSES & STORAGE LOCATIONS SETUP
+  // ---------------------------------------------------------
+  $("#tabLocations").onclick = async () => {
+    const [{ data: warehouses }, { data: locations }] = await Promise.all([
+      supabase.from("warehouses").select("*").order("warehouse_code"),
+      supabase.from("storage_locations").select("*, warehouses(warehouse_code, warehouse_name)").order("location_code")
+    ]);
+    const freshWhOpts = (warehouses || []).map(w => `<option value="${w.id}">${esc(w.warehouse_code + " - " + w.warehouse_name)}</option>`).join("");
+
+    $("#adminBody").innerHTML = `
+      <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr))">
+        <div class="card">
+          <h3>+ Add Warehouse</h3>
+          <form id="whForm" style="display:grid;gap:8px;margin-top:8px">
+            <input name="warehouse_code" required placeholder="Warehouse Code (e.g. FG-WH)" ${inp}>
+            <input name="warehouse_name" required placeholder="Warehouse Name (e.g. Finished Goods Store)" ${inp}>
+            <select name="warehouse_type" ${inp}>
+              <option value="FG">Finished Goods (FG)</option>
+              <option value="RM">Raw Material (RM)</option>
+              <option value="WIP">WIP / Shopfloor</option>
+              <option value="HOLD">Quarantine / Hold</option>
+            </select>
+            <button class="primary" type="submit">Save Warehouse</button>
+          </form>
+        </div>
+        <div class="card">
+          <h3>+ Add Storage Location / Rack</h3>
+          <form id="locForm" style="display:grid;gap:8px;margin-top:8px">
+            <select name="warehouse_id" required ${inp}><option value="">-- Select Warehouse --</option>${freshWhOpts}</select>
+            <input name="location_code" required placeholder="Location Code (e.g. RACK-A1)" ${inp}>
+            <input name="location_name" placeholder="Location Description (e.g. Bay 1 Row A)" ${inp}>
+            <button class="primary" type="submit">Save Location</button>
+          </form>
+        </div>
+      </div>
+      <div class="card" style="margin-bottom:16px">
+        <h3>Warehouses</h3>
+        ${table(warehouses || [], [
+          { label: "Code", key: "warehouse_code" },
+          { label: "Name", key: "warehouse_name" },
+          { label: "Type", key: "warehouse_type" },
+          { label: "Active", key: "is_active" }
+        ])}
+      </div>
+      <div class="card">
+        <h3>Storage Locations</h3>
+        ${table(locations || [], [
+          { label: "Warehouse", render: r => esc(r.warehouses?.warehouse_name || "-") },
+          { label: "Location Code", key: "location_code" },
+          { label: "Location Name", key: "location_name" },
+          { label: "Active", key: "is_active" },
+          { label: "Action", render: r => `<button class="primary" style="padding:4px 10px;width:auto" onclick="editLoc('${r.id}')">Edit</button>` }
+        ])}
+      </div>`;
+
+    $("#whForm").onsubmit = async e => {
+      e.preventDefault();
+      const { error } = await supabase.from("warehouses").insert([Object.fromEntries(new FormData(e.target))]);
+      if (error) alert(error.message);
+      else await $("#tabLocations").onclick();
+    };
+
+    $("#locForm").onsubmit = async e => {
+      e.preventDefault();
+      const { error } = await supabase.from("storage_locations").insert([Object.fromEntries(new FormData(e.target))]);
+      if (error) alert(error.message);
+      else await $("#tabLocations").onclick();
+    };
+
+    window.editLoc = id => {
+      const loc = (locations || []).find(x => x.id === id);
+      if (!loc) return;
+      openEditModal(
+        `Edit Storage Location: ${loc.location_code}`,
+        `${field("Location Code *", `<input name="location_code" required value="${esc(loc.location_code)}" ${inp}>`)}
+         ${field("Location Name", `<input name="location_name" value="${esc(loc.location_name || "")}" ${inp}>`)}
+         ${field("Active", `<select name="is_active" ${inp}><option value="true" ${loc.is_active ? "selected" : ""}>Yes</option><option value="false" ${!loc.is_active ? "selected" : ""}>No</option></select>`)}`,
+        async fd => {
+          const { error } = await supabase.from("storage_locations").update({
+            location_code: fd.location_code,
+            location_name: fd.location_name || null,
+            is_active: fd.is_active === "true"
+          }).eq("id", loc.id);
+          if (error) return error.message;
+          await $("#tabLocations").onclick();
+          return null;
+        }
+      );
+    };
   };
 
-  $("#whForm").onsubmit = async e => {
-    e.preventDefault();
-    const { error } = await supabase.from("warehouses").insert([Object.fromEntries(new FormData(e.target))]);
-    if (error) alert(error.message);
-    else { alert("Warehouse saved!"); e.target.reset(); }
+  // ---------------------------------------------------------
+  // TAB 4: SHIFTS & DEPARTMENTS SETUP
+  // ---------------------------------------------------------
+  $("#tabShifts").onclick = async () => {
+    const [{ data: shifts }, { data: depts }] = await Promise.all([
+      supabase.from("shifts").select("*").order("shift_code"),
+      supabase.from("departments").select("*").order("department_code")
+    ]);
+
+    $("#adminBody").innerHTML = `
+      <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(300px,1fr))">
+        <div class="card">
+          <h3>+ Add Shift</h3>
+          <form id="shiftForm" style="display:grid;gap:8px;margin-top:8px">
+            <input name="shift_code" required placeholder="Shift Code (e.g. S1)" ${inp}>
+            <input name="shift_name" required placeholder="Shift Name (e.g. Shift A)" ${inp}>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+              ${field("Start Time", `<input name="start_time" type="time" ${inp}>`)}
+              ${field("End Time", `<input name="end_time" type="time" ${inp}>`)}
+            </div>
+            <button class="primary" type="submit">Save Shift</button>
+          </form>
+        </div>
+        <div class="card">
+          <h3>+ Add Department</h3>
+          <form id="deptForm" style="display:grid;gap:8px;margin-top:8px">
+            <input name="department_code" required placeholder="Dept Code (e.g. ASSY)" ${inp}>
+            <input name="department_name" required placeholder="Department Name (e.g. Assembly)" ${inp}>
+            <button class="primary" type="submit">Save Department</button>
+          </form>
+        </div>
+      </div>
+      <div class="card" style="margin-bottom:16px">
+        <h3>Shifts</h3>
+        ${table(shifts || [], [
+          { label: "Code", key: "shift_code" },
+          { label: "Name", key: "shift_name" },
+          { label: "Start", key: "start_time" },
+          { label: "End", key: "end_time" },
+          { label: "Active", key: "is_active" }
+        ])}
+      </div>
+      <div class="card">
+        <h3>Departments</h3>
+        ${table(depts || [], [
+          { label: "Code", key: "department_code" },
+          { label: "Name", key: "department_name" },
+          { label: "Active", key: "is_active" }
+        ])}
+      </div>`;
+
+    $("#shiftForm").onsubmit = async e => {
+      e.preventDefault();
+      const fd = Object.fromEntries(new FormData(e.target));
+      if (!fd.start_time) delete fd.start_time;
+      if (!fd.end_time) delete fd.end_time;
+      const { error } = await supabase.from("shifts").insert([fd]);
+      if (error) alert(error.message);
+      else await $("#tabShifts").onclick();
+    };
+
+    $("#deptForm").onsubmit = async e => {
+      e.preventDefault();
+      const { error } = await supabase.from("departments").insert([Object.fromEntries(new FormData(e.target))]);
+      if (error) alert(error.message);
+      else await $("#tabShifts").onclick();
+    };
   };
 
-  const { data } = await supabase.from("profiles").select("*").limit(100);
-  $("#list").innerHTML = `<div class="card"><h3>Registered ERP Users</h3>` + table(data || [], [
-    { label: "Employee Code", key: "employee_code" },
-    { label: "Full Name", key: "full_name" },
-    { label: "Email", key: "email" },
-    { label: "Active", key: "is_active" }
-  ]) + `</div>`;
+  // Default open Users & Module Access tab
+  await $("#tabUsers").onclick();
 }
 
-init();
+init();                                                                                                                                      
